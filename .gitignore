@@ -1,0 +1,22 @@
+.venv/
+models/*.task
+__pycache__/
+*/__pycache__/
+*.pyc
+# Python virtual environments
+.venv/
+.venv_new/
+.venv311/
+
+# Backup files
+backup-before-jana-upgrade-20261206/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# System files
+.DS_Store
+Thumbs.db
+
+.pytest_cache/

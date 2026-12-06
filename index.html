@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#fffaf8" />
+    <meta name="description" content="PULSE is a two-hand gesture reaction game by Jana." />
+    <title>PULSE — Jana</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <section class="screen screen-home is-active" data-screen="home" aria-labelledby="home-title">
+        <header class="site-header">
+          <div class="wordmark" aria-label="Jana">
+            <span class="wordmark-mark" aria-hidden="true">🍓</span>
+            <span>Jana AL-Jazzazi</span>
+          </div>
+          <p class="header-note">A hand-tracking reaction game</p>
+        </header>
+
+        <main class="poster-layout">
+          <div class="poster-copy">
+            <p class="eyebrow">A LITTLE RHYTHM, BY JANA <span class="strawberry-emoji" aria-hidden="true">🍓</span></p>
+            <h1 id="home-title">PULSE<span class="title-heart" aria-hidden="true">♡</span></h1>
+            <p class="display-subtitle">Match the shape<br />with your hand.</p>
+
+            <div class="first-move" aria-label="How to start">
+              <span class="step-number">01</span>
+              <div>
+                <strong>Move both hands into view.</strong>
+                <p>Read the target. Make the gesture before the pulse lands.</p>
+              </div>
+            </div>
+
+            <div class="home-actions">
+              <button class="button button-primary" data-action="play" type="button">
+                Play <span aria-hidden="true">↗</span>
+              </button>
+              <button class="button button-secondary" data-action="how-to-play" type="button">How to play</button>
+            </div>
+
+            <div class="level-picker" aria-labelledby="level-label">
+              <span id="level-label" class="control-label">Choose pace</span>
+              <div class="level-options" role="group" aria-label="Choose difficulty">
+                <button class="level-option is-selected" data-level="easy" type="button" aria-pressed="true">Easy</button>
+                <button class="level-option" data-level="medium" type="button" aria-pressed="false">Medium</button>
+                <button class="level-option" data-level="hard" type="button" aria-pressed="false">Hard</button>
+                <button class="level-option" data-level="expert" type="button" aria-pressed="false">Expert</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="poster-preview" aria-label="Sample gameplay preview">
+            <div class="preview-heading">
+              <span>FIRST MOVE</span>
+              <span class="preview-counter">01 / 02</span>
+            </div>
+            <div class="preview-board">
+              <div class="preview-lane lane-left">
+                <div class="lane-label"><span class="lane-dot dot-gold"></span> LEFT HAND</div>
+                <div class="shape-token shape-diamond" aria-label="Diamond target"><span>POINT</span></div>
+                <span class="lane-hint">Point ↑</span>
+              </div>
+              <div class="preview-divider" aria-hidden="true"></div>
+              <div class="preview-lane lane-right">
+                <div class="lane-label"><span class="lane-dot dot-teal"></span> RIGHT HAND</div>
+                <div class="shape-token shape-circle" aria-label="Circle target"><span>OPEN</span></div>
+                <span class="lane-hint">Open palm</span>
+              </div>
+            </div>
+            <div class="preview-footer">
+              <span>Two hands. Two lanes.</span>
+              <span class="preview-key">CAMERA READY</span>
+            </div>
+          </div>
+        </main>
+
+        <footer class="site-footer">
+          <span>Made for the moments between beats.</span>
+          <span>JANA EDITION · 2026</span>
+        </footer>
+      </section>
+
+      <section class="screen" data-screen="calibration" aria-labelledby="calibration-title" hidden>
+        <header class="screen-header">
+          <button class="back-button" data-action="home" type="button" aria-label="Back to home">← <span>Back</span></button>
+          <div class="screen-title"><span class="section-kicker">02 / 05</span><span>CAMERA CALIBRATION</span></div>
+          <span class="status-mark" aria-hidden="true">●</span>
+        </header>
+        <main class="calibration-layout">
+          <div class="camera-stage">
+            <div class="stage-topline"><span id="camera-status">Camera is off</span><span>Two hands detected</span></div>
+            <div class="camera-frame">
+              <video id="calibration-video" width="640" height="480" autoplay muted playsinline></video>
+              <canvas id="calibration-canvas" width="640" height="480" aria-hidden="true"></canvas>
+              <div class="hand-box-layer" id="calibration-hand-boxes" aria-hidden="true">
+                <div class="hand-box hand-box-left" id="calibration-left-box"><span></span></div>
+                <div class="hand-box hand-box-right" id="calibration-right-box"><span></span></div>
+              </div>
+              <div class="camera-placeholder" id="camera-placeholder">
+                <span class="placeholder-crosshair" aria-hidden="true">+</span>
+                <strong>Place both hands here</strong>
+                <span>We only use the camera for this round.</span>
+              </div>
+            </div>
+            <div class="camera-status-line" aria-live="polite"><span class="status-light"></span><span id="camera-help">Allow camera access to calibrate your hands.</span></div>
+          </div>
+          <div class="calibration-copy">
+            <p class="eyebrow">READY WHEN YOU ARE</p>
+            <h2 id="calibration-title">Set your<br /><em>starting line.</em></h2>
+            <p>Keep both hands inside the mirrored frame. Raise your right hand, then your left hand, so the lane assignment stays stable.</p>
+            <ol class="calibration-steps">
+              <li><span>01</span>Allow camera access</li>
+              <li><span>02</span>Raise right, then left</li>
+              <li><span>03</span>Show both, then continue</li>
+            </ol>
+            <p class="lane-confirmation" id="calibration-mapping">Lane assignment: waiting for both hands.</p>
+            <div class="calibration-actions">
+              <button id="camera-button" class="button button-primary" type="button">Turn on camera <span aria-hidden="true">↗</span></button>
+              <button id="calibration-continue" class="button button-secondary" type="button" disabled>Continue</button>
+            </div>
+            <p class="keyboard-note">Wait until both boxes appear: STRAWBERRY = LEFT, ROSE = RIGHT. Select Continue, then Start Game. No camera? Use keyboard or tap controls.</p>
+          </div>
+        </main>
+      </section>
+
+      <section class="screen" data-screen="round-intro" aria-labelledby="round-intro-title" hidden>
+        <header class="screen-header">
+          <button class="back-button" data-action="calibration" type="button" aria-label="Back to camera calibration">← <span>Camera</span></button>
+          <div class="screen-title"><span class="section-kicker">ROUND READY</span><span>HOW TO PLAY</span></div>
+          <span class="status-mark" aria-hidden="true">●</span>
+        </header>
+        <main class="round-intro-layout">
+          <div class="round-intro-card">
+            <p class="eyebrow">THREE SHAPES. THREE GESTURES. <span class="strawberry-emoji" aria-hidden="true">🍓</span></p>
+            <h2 id="round-intro-title">One last<br /><em>little guide.</em></h2>
+            <ul class="quick-guide">
+              <li><span class="quick-guide-icon quick-guide-circle" aria-hidden="true"></span><p><strong>Make a Fist</strong> — Match the falling circle with a closed fist.</p></li>
+              <li><span class="quick-guide-icon quick-guide-square" aria-hidden="true"></span><p><strong>Open Your Palm</strong> — Match the falling square with an open hand.</p></li>
+              <li><span class="quick-guide-icon quick-guide-diamond" aria-hidden="true"></span><p><strong>Point Up</strong> — Match the falling diamond by pointing your index finger upward.</p></li>
+            </ul>
+            <button class="button button-primary" data-action="start-game" type="button">Start Game <span aria-hidden="true">↗</span></button>
+          </div>
+        </main>
+      </section>
+
+      <section class="screen" data-screen="how-to-play" aria-labelledby="how-title" hidden>
+        <header class="screen-header">
+          <button class="back-button" data-action="home" type="button" aria-label="Back to home">← <span>Back</span></button>
+          <div class="screen-title"><span class="section-kicker">03 / 05</span><span>HOW TO PLAY</span></div>
+          <span class="status-mark" aria-hidden="true">●</span>
+        </header>
+        <main class="how-layout">
+          <div class="how-intro">
+            <p class="eyebrow">SEE IT. MAKE IT. SCORE IT.</p>
+            <h2 id="how-title">The board<br /><em>speaks first.</em></h2>
+            <p>Each falling shape is a gesture. The lane tells you which physical hand to use; the hit line tells you when to perform it.</p>
+            <div class="practice-panel" aria-live="polite">
+              <div class="practice-board">
+                <div class="practice-lane game-lane-left"><div class="practice-lane-label"><span class="lane-dot dot-gold"></span><span>LEFT</span></div><div class="practice-note-field"><div class="practice-beat-line"></div><div class="practice-notes" id="practice-left-notes"></div></div></div>
+                <div class="practice-divider" aria-hidden="true"></div>
+                <div class="practice-lane game-lane-right"><div class="practice-lane-label"><span class="lane-dot dot-teal"></span><span>RIGHT</span></div><div class="practice-note-field"><div class="practice-beat-line"></div><div class="practice-notes" id="practice-right-notes"></div></div></div>
+              </div>
+              <p id="practice-instruction">Open your hand, then make a fist again.</p>
+              <p id="practice-status">Guided practice uses the live tracker.</p>
+            </div>
+            <button class="button button-primary" data-action="start-practice" type="button">Start guided practice</button>
+            <button class="button button-primary" data-action="play" type="button">Try a round <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="gesture-guide" aria-label="Gesture guide">
+            <article class="gesture-card gesture-fist">
+              <div class="gesture-shape shape-circle"><span>FIST</span></div>
+              <div><span class="gesture-number">01</span><h3>Make a fist</h3><p>Close all four fingers.</p></div>
+              <kbd>A / J</kbd>
+            </article>
+            <article class="gesture-card gesture-open">
+              <div class="gesture-shape shape-square"><span>OPEN</span></div>
+              <div><span class="gesture-number">02</span><h3>Open your palm</h3><p>Show all five fingers.</p></div>
+              <kbd>S / K</kbd>
+            </article>
+            <article class="gesture-card gesture-point">
+              <div class="gesture-shape shape-diamond"><span>POINT</span></div>
+              <div><span class="gesture-number">03</span><h3>Point up</h3><p>Extend your index finger.</p></div>
+              <kbd>D / L</kbd>
+            </article>
+          </div>
+        </main>
+      </section>
+
+      <section class="screen screen-game" data-screen="gameplay" aria-labelledby="game-title" hidden>
+        <header class="game-header">
+          <div class="game-brand"><span class="mini-mark" aria-hidden="true"></span><span>PULSE</span></div>
+          <div class="game-readout"><span>STREAK <strong id="round-readout">00</strong></span><span>TIME <strong id="time-readout">30</strong></span><span>SCORE <strong id="score-readout">000</strong></span></div>
+          <div class="game-actions"><button class="quiet-button" id="sound-toggle" type="button" aria-pressed="true">Sound on</button><button class="quiet-button" data-action="pause" id="game-pause" type="button">Pause</button><button class="quiet-button" data-action="recalibrate" type="button">Recalibrate</button><button class="quiet-button" data-action="home" type="button">Exit</button></div>
+        </header>
+        <main class="game-layout">
+          <div class="game-heading"><div><span class="section-kicker">REACT TO THE SHAPE</span><h2 id="game-title">Shape on the beat.</h2><p class="game-instruction" id="game-instruction">Match the shape with the lane hand as its center crosses the line.</p></div><div class="game-status" aria-live="polite"><span class="status-light"></span><span id="game-status-text">Tracking</span></div></div>
+          <div class="game-pause-overlay" id="game-pause-overlay" hidden><span class="section-kicker">ROUND PAUSED</span><h2>Take a breath.</h2><p>Your notes are waiting at the same timing.</p><button class="button button-primary" data-action="resume" type="button">Resume round</button></div>
+          <div class="board-wrap">
+            <div class="game-board" id="game-board" aria-label="Two lane hand gesture game">
+              <div class="game-lane game-lane-left" data-hand="left">
+                <div class="lane-label"><span class="lane-dot dot-gold"></span> LEFT HAND <span class="gesture-name" id="left-gesture-name">MISSING</span></div>
+                <div class="note-field" aria-label="Left hand falling note lane"><div class="beat-line" id="left-beat-line"><span>HIT LINE</span></div><div class="note-stack" id="left-notes"></div></div>
+                <div class="hand-indicator is-missing" id="left-hand-indicator" aria-label="Left hand: missing"><div class="pose-icon" aria-hidden="true"></div><div><span class="hand-indicator-title">LEFT HAND</span><span class="hand-indicator-gesture">MISSING</span></div></div>
+                <div class="lane-feedback" id="left-feedback" aria-live="polite"></div>
+              </div>
+              <div class="board-split" aria-hidden="true"><span></span></div>
+              <div class="game-lane game-lane-right" data-hand="right">
+                <div class="lane-label"><span class="lane-dot dot-teal"></span> RIGHT HAND <span class="gesture-name" id="right-gesture-name">MISSING</span></div>
+                <div class="note-field" aria-label="Right hand falling note lane"><div class="beat-line" id="right-beat-line"><span>HIT LINE</span></div><div class="note-stack" id="right-notes"></div></div>
+                <div class="hand-indicator is-missing" id="right-hand-indicator" aria-label="Right hand: missing"><div class="pose-icon" aria-hidden="true"></div><div><span class="hand-indicator-title">RIGHT HAND</span><span class="hand-indicator-gesture">MISSING</span></div></div>
+                <div class="lane-feedback" id="right-feedback" aria-live="polite"></div>
+              </div>
+            </div>
+            <aside class="camera-monitor" aria-label="Player camera view">
+              <div class="monitor-label"><span class="status-light"></span> PLAYER VIEW</div>
+              <div class="monitor-frame"><video id="game-video" width="240" height="240" autoplay muted playsinline></video><canvas id="game-canvas" width="240" height="240" aria-hidden="true"></canvas><div class="hand-box-layer" id="game-hand-boxes"><div class="hand-box hand-box-left" id="game-left-box"><span></span></div><div class="hand-box hand-box-right" id="game-right-box"><span></span></div></div><div class="camera-offline" id="game-camera-offline">CAMERA OFF<br /><small>Keyboard mode</small></div></div>
+            </aside>
+          </div>
+          <div class="game-controls">
+            <p><strong>Make the shape</strong> · camera, keyboard, or tap</p>
+            <div class="tap-controls" role="group" aria-label="Touch gesture controls">
+              <button type="button" data-hand-input="left" data-gesture-input="fist">L · Fist <kbd>A</kbd></button>
+              <button type="button" data-hand-input="left" data-gesture-input="open">L · Open <kbd>S</kbd></button>
+              <button type="button" data-hand-input="left" data-gesture-input="point">L · Point <kbd>D</kbd></button>
+              <button type="button" data-hand-input="right" data-gesture-input="fist">R · Fist <kbd>J</kbd></button>
+              <button type="button" data-hand-input="right" data-gesture-input="open">R · Open <kbd>K</kbd></button>
+              <button type="button" data-hand-input="right" data-gesture-input="point">R · Point <kbd>L</kbd></button>
+            </div>
+          </div>
+        </main>
+      </section>
+
+      <section class="screen" data-screen="results" aria-labelledby="results-title" hidden>
+        <header class="screen-header">
+          <button class="back-button" data-action="home" type="button" aria-label="Back to home">← <span>Home</span></button>
+          <div class="screen-title"><span class="section-kicker">05 / 05</span><span>ROUND COMPLETE</span></div>
+          <span class="status-mark" aria-hidden="true">●</span>
+        </header>
+        <main class="results-layout">
+          <div class="result-lead"><p class="eyebrow">NICE REACTION</p><h2 id="results-title"><span id="result-score">000</span><small> points</small></h2><p id="result-detail">You kept the rhythm.</p></div>
+          <div class="result-panel"><div class="result-detail-row"><span>Best streak</span><strong id="result-streak">0</strong></div><div class="result-detail-row"><span>Hits</span><strong id="result-hits">0</strong></div><div class="result-detail-row"><span>Misses</span><strong id="result-misses">0</strong></div><div class="result-detail-row"><span>Level</span><strong id="result-level">Easy</strong></div><div class="result-detail-row"><span>Accuracy</span><strong id="result-accuracy">0%</strong></div><div class="result-detail-row"><span>Best score</span><strong id="result-best-score">000</strong></div><div class="result-detail-row"><span>Avg. reaction</span><strong id="result-reaction">—</strong></div><div class="result-rule"></div><p>Ready for another pulse?</p><button class="button button-primary" data-action="play" type="button">Play again <span aria-hidden="true">↗</span></button></div>
+        </main>
+        <footer class="site-footer"><span>Share the beat with someone you love.</span><span>JANA AL-JAZZAZI · 2026</span></footer>
+      </section>
+    </div>
+    <script type="module" src="app.js?v=4"></script>
+  </body>
+  
+</html>

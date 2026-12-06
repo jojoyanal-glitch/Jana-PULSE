@@ -1,0 +1,9 @@
+{
+  "type": "module",
+  "scripts": {
+    "start": "python -m http.server 4173",
+    "check": "node --check app.js && node --check cue-engine.js",
+    "test:logic": "node cue-engine.test.mjs",
+    "test": "npm run check && npm run test:logic"
+  }
+}
