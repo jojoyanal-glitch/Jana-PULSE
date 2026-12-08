@@ -19,12 +19,6 @@ export const ACCEPTANCE_SEQUENCE = Object.freeze([
 ]);
 
 const HANDS = ['left', 'right'];
-const PRACTICE_SEQUENCE = [
-  { hand: 'left', gesture: 'fist' },
-  { hand: 'right', gesture: 'open' },
-  { hand: 'left', gesture: 'point' },
-];
-const RELEASE_GRACE_MS = 180;
 
 function otherHand(hand) {
   return hand === 'left' ? 'right' : 'left';
@@ -59,13 +53,12 @@ export class CueEngine {
     this.reactionTimes = [];
     this.roundStartedAt = 0;
     this.roundEndsAt = 0;
-    this.practiceSequence = [];
     this.pausedAt = 0;
     this.resumePhase = null;
   }
 
   emptyHandState() {
-    return { recognized: null, transitionCount: 0, releaseCount: 0, lostSince: null, releaseCounted: false };
+    return { recognized: null, transitionCount: 0 };
   }
 
   startRound(now, durationSeconds = 30, sequence = null) {
@@ -81,59 +74,41 @@ export class CueEngine {
     this._refreshCues();
   }
 
-  startPractice(now, initialGestures = {}) {
-    this.reset();
-    this.phase = 'practice';
-    this.practiceSequence = PRACTICE_SEQUENCE;
-    HANDS.forEach((hand) => {
-      const gesture = initialGestures[hand];
-      if (gesture) this.observeGesture(hand, gesture, now);
-    });
-    const firstTarget = now + 3400;
-    this.practiceSequence.forEach((spec, index) => {
-      this._scheduleNote({ ...spec, targetTime: firstTarget + index * 4300, sequenceIndex: index, travelTime: 3.4 });
-    });
-    this.roundStartedAt = now;
-    this.roundEndsAt = firstTarget + (this.practiceSequence.length - 1) * 4300 + 1000;
-    this._refreshCues();
-  }
-
   observeGesture(hand, gesture, timestamp) {
     if (!HANDS.includes(hand)) return;
     const state = this.handState[hand];
     if (gesture === null || gesture === 'unknown') {
-      if (state.recognized !== null && state.lostSince === null) state.lostSince = timestamp;
-      if (state.lostSince !== null && !state.releaseCounted && timestamp - state.lostSince >= RELEASE_GRACE_MS) {
-        state.releaseCount += 1;
-        state.releaseCounted = true;
-      }
       state.recognized = null;
       this.recognized[hand] = null;
       return;
     }
 
-    const previousGesture = state.recognized;
-    state.lostSince = null;
-    state.releaseCounted = false;
     if (state.recognized === gesture) return;
     state.recognized = gesture;
     state.transitionCount += 1;
     this.recognized[hand] = gesture;
-    this._handleGestureOnset(hand, gesture, previousGesture, timestamp);
+    this._handleGestureOnset(hand, gesture, timestamp);
   }
 
   update(now) {
-    if (this.phase !== 'playing' && this.phase !== 'practice') return;
-    this.notes
-      .filter((note) => !note.resolved && now > note.targetTime + note.timingWindow)
-      .forEach((note) => this._missNote(note, now));
-    this._refreshCues();
-    if (this.phase === 'practice' && this.notes.every((note) => note.resolved)) this.phase = 'practice-complete';
+    if (this.phase !== 'playing') return;
+    let resolvedNote = false;
+    this.notes.forEach((note) => {
+      if (note.resolved || now < note.targetTime - note.timingWindow) return;
+      if (now <= note.targetTime + note.timingWindow && this.recognized[note.hand] === note.gesture) {
+        this._hitNote(note, now);
+        resolvedNote = true;
+      } else if (now > note.targetTime + note.timingWindow) {
+        this._missNote(note, now);
+        resolvedNote = true;
+      }
+    });
+    if (resolvedNote) this._refreshCues();
     if (this.phase === 'playing' && now >= this.roundEndsAt && this.notes.every((note) => note.resolved)) this.phase = 'results';
   }
 
   pause(now) {
-    if (this.phase !== 'playing' && this.phase !== 'practice') return false;
+    if (this.phase !== 'playing') return false;
     this.pausedAt = now;
     this.resumePhase = this.phase;
     this.phase = 'paused';
@@ -215,7 +190,6 @@ export class CueEngine {
     const targetTime = spec.targetTime;
     const timingWindow = (spec.timingWindow ?? this.config.timingWindow) * 1000;
     const travelTime = (spec.travelTime ?? this.config.travelTime) * 1000;
-    const state = this.handState[spec.hand];
     this.notes.push({
       id: this.nextNoteId++,
       hand: spec.hand,
@@ -224,8 +198,6 @@ export class CueEngine {
       spawnTime: targetTime - travelTime,
       targetTime,
       timingWindow,
-      baselineGesture: state.recognized,
-      baselineRelease: state.releaseCount,
       resolved: false,
       result: null,
       sequenceIndex: spec.sequenceIndex ?? null,
@@ -240,38 +212,14 @@ export class CueEngine {
     });
   }
 
-  _handleGestureOnset(hand, gesture, previousGesture, timestamp) {
-    if (this.phase !== 'playing' && this.phase !== 'practice') return;
+  _handleGestureOnset(hand, gesture, timestamp) {
+    if (this.phase !== 'playing') return;
     const pendingNotes = this.notes
       .filter((candidate) => candidate.hand === hand && !candidate.resolved)
       .sort((a, b) => a.targetTime - b.targetTime);
     const note = pendingNotes.find((candidate) => timestamp >= candidate.targetTime - candidate.timingWindow) || pendingNotes[0];
-    if (!note) return;
-
-    if (note.gesture !== gesture) {
+    if (note && note.gesture !== gesture) {
       this.feedback.push({ hand, kind: 'wrong', label: 'Wrong shape', timestamp });
-      return;
-    }
-
-    if (timestamp < note.targetTime - note.timingWindow) {
-      note.earlyGesture = gesture;
-      return;
-    }
-
-    const state = this.handState[hand];
-    const heldEarly = note.earlyGesture === gesture && previousGesture === null && state.releaseCount <= note.baselineRelease;
-    const fresh = !heldEarly && (note.baselineGesture !== gesture
-      || previousGesture !== null && previousGesture !== gesture
-      || state.releaseCount > note.baselineRelease);
-    if (!fresh) {
-      this.feedback.push({ hand, kind: 'held', label: 'Release, then repeat', timestamp });
-      return;
-    }
-
-    if (timestamp <= note.targetTime + note.timingWindow) {
-      this._hitNote(note, timestamp);
-    } else {
-      this.feedback.push({ hand, kind: 'late', label: 'Too late', timestamp });
     }
   }
 
@@ -290,7 +238,6 @@ export class CueEngine {
       label: `Hit ${Math.round(timestamp - note.targetTime)}ms`,
       timestamp,
     });
-    this._refreshCues();
   }
 
   _missNote(note, timestamp) {

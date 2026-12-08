@@ -1,5 +1,8 @@
 import { CueEngine, DIFFICULTIES, GESTURE_META } from './cue-engine.js';
-import { mapCalibratedHand, normalizeHandedness } from './hand-mapping.js';
+import { HandIdentityTracker, mapCalibratedHand, normalizeHandedness } from './hand-mapping.js';
+import { classifyGesture } from './gesture-recognition.js';
+import { HandCalibration } from './hand-calibration.js';
+import { noteOffsetAtProgress } from './note-layout.js';
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
@@ -33,16 +36,15 @@ const app = {
   handDetectionFrame: null,
   gameRunId: 0,
   cueEngine: null,
-  practiceEngine: null,
-  practiceAnimationFrame: null,
   audioContext: null,
   audioEnabled: true,
   bestScore: Number(localStorage.getItem('pulse-best-score') || 0),
   lastVideoTime: -1,
   hands: { left: null, right: null },
+  handIdentityTracker: new HandIdentityTracker(),
   handPositions: { left: null, right: null },
   handBoxes: { left: null, right: null },
-  calibration: { step: 'right', mapping: {}, lastAcceptedLabel: null },
+  calibration: new HandCalibration(),
 };
 
 function ensureAudio() {
@@ -76,11 +78,13 @@ function setScreen(name) {
     app.animationFrame = null;
     app.gameRunId += 1;
   }
-  if (app.practiceAnimationFrame && name !== 'how-to-play') cancelAnimationFrame(app.practiceAnimationFrame);
+  if (app.handDetectionFrame !== null && !isHandTrackingScreen(name)) {
+    cancelAnimationFrame(app.handDetectionFrame);
+    app.handDetectionFrame = null;
+  }
   if (name === 'home') {
     if (app.cameraStream) stopCamera();
     app.cueEngine = null;
-    app.practiceEngine = null;
   }
   app.screen = name;
   $$('.screen').forEach((screen) => {
@@ -105,20 +109,79 @@ function selectLevel(level) {
 }
 
 function resetCalibration() {
-  app.calibration = { step: 'right', mapping: {}, lastAcceptedLabel: null };
+  app.calibration = new HandCalibration();
+  app.handIdentityTracker.reset();
   const continueButton = $('#calibration-continue');
   continueButton.disabled = true;
   continueButton.textContent = 'Continue';
   $('#camera-button').textContent = 'Turn on camera';
-  $('#calibration-mapping').textContent = 'Lane assignment: waiting for both hands.';
-  cameraMessage('Raise your right hand first.', false);
+  updateCalibrationMappingUI();
+  cameraMessage(calibrationPrompt(), false);
 }
 
 function updateCalibrationMappingUI() {
-  const mapping = app.calibration.mapping;
-  const rightSet = Object.values(mapping).includes('right');
-  const leftSet = Object.values(mapping).includes('left');
-  $('#calibration-mapping').textContent = `Lane assignment: LEFT ${leftSet ? 'confirmed' : 'waiting'} · RIGHT ${rightSet ? 'confirmed' : 'waiting'}`;
+  const calibration = app.calibration;
+  ['left', 'right'].forEach((side) => {
+    const confirmation = $(`#calibration-${side}-confirmation`);
+    const confirmed = calibration.isConfirmed(side);
+    if (confirmation) {
+      confirmation.textContent = `${side.toUpperCase()} · ${confirmed ? 'CONFIRMED' : 'WAITING'}`;
+      confirmation.classList.toggle('is-confirmed', confirmed);
+    }
+    const button = $(`[data-calibration-hand="${side}"]`);
+    if (button) {
+      button.setAttribute('aria-pressed', String(calibration.selectedHand === side));
+      button.disabled = confirmed || calibration.step === 'both' || calibration.step === 'ready';
+    }
+  });
+  const autoButton = $('#calibration-auto');
+  if (autoButton) {
+    autoButton.setAttribute('aria-pressed', String(calibration.mode === 'auto'));
+    autoButton.textContent = calibration.mode === 'auto' ? 'Use manual hand selection instead' : 'Use automatic detection instead';
+  }
+  const instruction = $('#calibration-instruction');
+  if (instruction) instruction.textContent = calibrationPrompt();
+  const detectionStatus = $('#calibration-detection-status');
+  if (detectionStatus) {
+    detectionStatus.textContent = calibration.step === 'both' || calibration.step === 'ready'
+      ? 'Both hands visible'
+      : calibration.step === 'select'
+        ? 'Choose one hand'
+        : 'One hand at a time';
+  }
+}
+
+function calibrationPrompt() {
+  const calibration = app.calibration;
+  if (calibration.mode === 'auto') {
+    if (calibration.step === 'right') return 'Automatic detection: raise your physical right hand alone and hold it steady.';
+    if (calibration.step === 'left') return 'Right hand confirmed. Now raise your physical left hand alone and hold it steady.';
+    if (calibration.step === 'both') return 'Both hands assigned. Show both hands together to verify the lanes.';
+    return 'Both hands confirmed. Continue when you are ready.';
+  }
+  if (calibration.step === 'left' || calibration.step === 'right') {
+    return `Raise your physical ${calibration.step} hand alone and hold it steady for camera confirmation.`;
+  }
+  if (calibration.step === 'both') return 'Both hands assigned. Show both together so the camera can verify the labels.';
+  if (calibration.step === 'ready') return 'Both physical hands are confirmed. Continue when you are ready.';
+  if (calibration.isConfirmed('left')) return 'Left Hand confirmed. Select Right Hand and raise it alone.';
+  if (calibration.isConfirmed('right')) return 'Right Hand confirmed. Select Left Hand and raise it alone.';
+  return 'Choose Left Hand or Right Hand, then raise that physical hand alone.';
+}
+
+function selectCalibrationHand(side) {
+  if (!app.calibration.selectHand(side)) return;
+  $('#calibration-continue').disabled = true;
+  updateCalibrationMappingUI();
+  cameraMessage(calibrationPrompt(), Boolean(app.cameraStream));
+}
+
+function useAutomaticCalibration() {
+  if (app.calibration.mode === 'auto') app.calibration = new HandCalibration();
+  else app.calibration.useAutomaticDetection();
+  $('#calibration-continue').disabled = true;
+  updateCalibrationMappingUI();
+  cameraMessage(calibrationPrompt(), Boolean(app.cameraStream));
 }
 
 function cameraMessage(text, live = false) {
@@ -159,7 +222,7 @@ async function loadHandTracking() {
 async function startCamera() {
   const cameraButton = $('#camera-button');
   if (app.cameraStream) {
-    cameraMessage(app.calibration.step === 'ready' ? 'Both lanes ready · continue when you’re ready' : 'Camera ready · raise your right hand first', true);
+    cameraMessage(calibrationPrompt(), true);
     scheduleHandDetection();
     return;
   }
@@ -180,6 +243,7 @@ async function startCamera() {
     gameVideo.srcObject = app.cameraStream;
     await calibrationVideo.play();
     await gameVideo.play();
+    app.lastVideoTime = -1;
     setGameCameraState(true);
     cameraMessage('Camera live · loading hand tracking…', true);
     $('#camera-button').textContent = 'Loading hand tracking…';
@@ -194,7 +258,7 @@ async function startCamera() {
       $('#calibration-continue').textContent = 'Start with manual controls';
       return;
     }
-    cameraMessage('Camera ready · raise your right hand first', true);
+    cameraMessage(calibrationPrompt(), true);
     $('#camera-button').textContent = 'Camera ready ✓';
     scheduleHandDetection();
   } catch (error) {
@@ -213,6 +277,8 @@ function stopCamera() {
   }
   app.cameraStream?.getTracks().forEach((track) => track.stop());
   app.cameraStream = null;
+  app.lastVideoTime = -1;
+  app.handIdentityTracker.reset();
   $('#calibration-video').srcObject = null;
   $('#game-video').srcObject = null;
   setGameCameraState(false);
@@ -224,16 +290,6 @@ function stopCamera() {
   updateRecognitionUI();
   updateHandCursors();
   updateHandBoxes();
-}
-
-function classifyGesture(landmarks) {
-  const fingerPairs = [[8, 6], [12, 10], [16, 14], [20, 18]];
-  const extended = fingerPairs.filter(([tip, pip]) => landmarks[tip].y < landmarks[pip].y - 0.015).length;
-  const indexExtended = landmarks[8].y < landmarks[6].y - 0.015;
-  if (extended === 0) return 'fist';
-  if (extended >= 3) return 'open';
-  if (indexExtended) return 'point';
-  return 'fist';
 }
 
 function palmCenter(landmarks) {
@@ -269,11 +325,19 @@ function updateHandBoxes() {
       box.classList.toggle('is-visible', visible);
       if (!visible) return;
       // The video is mirrored in CSS, so mirror the box coordinates too.
-      box.style.left = `${(1 - hand.maxX) * 100}%`;
-      box.style.top = `${hand.minY * 100}%`;
-      box.style.width = `${(hand.maxX - hand.minX) * 100}%`;
-      box.style.height = `${(hand.maxY - hand.minY) * 100}%`;
-      box.querySelector('span').textContent = `${side.toUpperCase()} · ${gestureMeta[hand.gesture]?.label || 'MISSING'}`;
+      const geometry = [
+        `${((1 - hand.maxX) * 100).toFixed(2)}%`,
+        `${(hand.minY * 100).toFixed(2)}%`,
+        `${((hand.maxX - hand.minX) * 100).toFixed(2)}%`,
+        `${((hand.maxY - hand.minY) * 100).toFixed(2)}%`,
+      ];
+      const label = `${side.toUpperCase()} · ${gestureMeta[hand.gesture]?.label || 'MISSING'}`;
+      if (box.dataset.geometry !== geometry.join('|')) {
+        [box.style.left, box.style.top, box.style.width, box.style.height] = geometry;
+        box.dataset.geometry = geometry.join('|');
+      }
+      const text = box.querySelector('span');
+      if (text.textContent !== label) text.textContent = label;
     });
   });
 }
@@ -292,6 +356,14 @@ function smoothHandBox(previous, next) {
 
 function mapModelHand(rawSide) {
   return mapCalibratedHand(rawSide, app.calibration.mapping);
+}
+
+function calibrationHandFor(modelSide, detectionCount) {
+  if (app.calibration.mode === 'manual') {
+    if (app.calibration.selectedHand && detectionCount === 1) return app.calibration.selectedHand;
+    return app.calibration.assignmentFor(modelSide);
+  }
+  return mapModelHand(modelSide);
 }
 
 function updateRecognitionUI() {
@@ -319,30 +391,22 @@ function updateRecognitionUI() {
   });
 }
 
-function updateCalibration(rawLabels) {
-  const labels = [...new Set(rawLabels)];
-  const calibration = app.calibration;
-  if (calibration.step === 'right' && labels.length === 1 && labels[0] !== calibration.lastAcceptedLabel) {
-    calibration.mapping[labels[0]] = 'right';
-    calibration.lastAcceptedLabel = labels[0];
-    calibration.step = 'left';
-    updateCalibrationMappingUI();
-    cameraMessage('Right hand set · now raise your left hand', true);
-  } else if (calibration.step === 'left' && labels.length === 1 && labels[0] !== calibration.lastAcceptedLabel) {
-    calibration.mapping[labels[0]] = 'left';
-    calibration.lastAcceptedLabel = labels[0];
-    calibration.step = 'both';
-    updateCalibrationMappingUI();
-    cameraMessage('Left hand set · now show both hands', true);
-  } else if (calibration.step === 'both' && labels.length === 2 && Object.keys(calibration.mapping).length === 2) {
-    calibration.step = 'ready';
+function updateCalibration(rawLabels, detectedHandCount) {
+  const outcome = app.calibration.observe(rawLabels, detectedHandCount);
+  if (!outcome) return;
+  updateCalibrationMappingUI();
+  if (outcome.type === 'assigned') {
+    cameraMessage(calibrationPrompt(), true);
+  } else if (outcome.type === 'conflict') {
+    const message = 'The camera label is already assigned to the other hand. Try again or use automatic detection.';
+    if ($('#camera-help').textContent !== message) cameraMessage(message, true);
+  } else if (outcome.type === 'ready') {
     $('#calibration-continue').disabled = false;
-    updateCalibrationMappingUI();
-    cameraMessage('Both lanes ready · continue when you’re ready', true);
+    cameraMessage(calibrationPrompt(), true);
   }
 }
 
-function drawHands(result, canvas, drawingUtils) {
+function drawHands(result, canvas, drawingUtils, identities, observations) {
   if (!canvas || !drawingUtils || !HandLandmarker) return;
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -353,21 +417,27 @@ function drawHands(result, canvas, drawingUtils) {
     return;
   }
   result.landmarks.forEach((landmarks, index) => {
-    const modelSide = normalizeHandedness(result.handednesses?.[index]?.[0]?.categoryName);
-    if (!modelSide) return;
-    const side = mapModelHand(modelSide);
+    const side = identities[index];
     if (!side) return;
-    const gesture = classifyGesture(landmarks);
+    const gesture = observations[index].gesture;
     const color = HAND_COLORS[side];
     drawingUtils.drawConnectors(landmarks, HandLandmarker.HAND_CONNECTIONS, { color, lineWidth: 3 });
     drawingUtils.drawLandmarks(landmarks, { color: '#fffef8', lineWidth: 1, radius: 2 });
-    const xs = landmarks.map((point) => point.x);
-    const ys = landmarks.map((point) => point.y);
+    let minX = 1;
+    let maxX = 0;
+    let minY = 1;
+    let maxY = 0;
+    landmarks.forEach(({ x, y }) => {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    });
     nextBoxes[side] = {
-      minX: Math.max(0, Math.min(...xs) - 0.025),
-      maxX: Math.min(1, Math.max(...xs) + 0.025),
-      minY: Math.max(0, Math.min(...ys) - 0.04),
-      maxY: Math.min(1, Math.max(...ys) + 0.04),
+      minX: Math.max(0, minX - 0.025),
+      maxX: Math.min(1, maxX + 0.025),
+      minY: Math.max(0, minY - 0.04),
+      maxY: Math.min(1, maxY + 0.04),
       gesture,
     };
   });
@@ -379,13 +449,17 @@ function drawHands(result, canvas, drawingUtils) {
 }
 
 function scheduleHandDetection() {
-  if (!app.cameraStream || app.handDetectionFrame !== null) return;
+  if (!app.cameraStream || !app.handLandmarker || !isHandTrackingScreen(app.screen) || app.handDetectionFrame !== null) return;
   app.handDetectionFrame = requestAnimationFrame(detectHands);
+}
+
+function isHandTrackingScreen(screen) {
+  return screen === 'calibration' || screen === 'gameplay';
 }
 
 function detectHands() {
   app.handDetectionFrame = null;
-  if (!app.cameraStream || !app.handLandmarker) return;
+  if (!app.cameraStream || !app.handLandmarker || !isHandTrackingScreen(app.screen)) return;
   const video = app.screen === 'gameplay' ? $('#game-video') : $('#calibration-video');
   const canvas = app.screen === 'gameplay' ? $('#game-canvas') : $('#calibration-canvas');
   const drawingUtils = app.screen === 'gameplay' ? app.drawingUtils.game : app.drawingUtils.calibration;
@@ -395,25 +469,35 @@ function detectHands() {
   }
   if (video.currentTime !== app.lastVideoTime) {
     app.lastVideoTime = video.currentTime;
-    const result = app.handLandmarker.detectForVideo(video, performance.now());
-    drawHands(result, canvas, drawingUtils);
-    app.hands = { left: null, right: null };
-    app.handPositions = { left: null, right: null };
+    const timestamp = performance.now();
+    const result = app.handLandmarker.detectForVideo(video, timestamp);
+    const observations = [];
     const rawLabels = [];
     result.landmarks?.forEach((landmarks, index) => {
-      const rawSide = normalizeHandedness(result.handednesses?.[index]?.[0]?.categoryName);
-      if (!rawSide) return;
-      const side = mapModelHand(rawSide);
-      if (!side) return;
-      rawLabels.push(rawSide);
-      app.hands[side] = classifyGesture(landmarks);
-      app.handPositions[side] = palmCenter(landmarks);
+      const modelSide = normalizeHandedness(result.handednesses?.[index]?.[0]?.categoryName);
+      if (modelSide) rawLabels.push(modelSide);
+      observations.push({
+        modelSide,
+        side: modelSide ? mapModelHand(modelSide) : null,
+        position: palmCenter(landmarks),
+        gesture: classifyGesture(landmarks),
+      });
     });
-    if (app.screen === 'calibration') updateCalibration(rawLabels);
-    const activeEngine = app.cueEngine || app.practiceEngine;
-    if (activeEngine) {
-      const timestamp = performance.now();
-      ['left', 'right'].forEach((side) => activeEngine.observeGesture(side, app.hands[side], timestamp));
+    if (app.screen === 'calibration') updateCalibration(rawLabels, observations.length);
+    const identities = app.screen === 'calibration'
+      ? observations.map(({ modelSide }) => calibrationHandFor(modelSide, observations.length))
+      : app.handIdentityTracker.assign(observations, timestamp);
+
+    app.hands = { left: null, right: null };
+    app.handPositions = { left: null, right: null };
+    identities.forEach((side, index) => {
+      if (!side) return;
+      app.hands[side] = observations[index].gesture;
+      app.handPositions[side] = observations[index].position;
+    });
+    drawHands(result, canvas, drawingUtils, identities, observations);
+    if (app.cueEngine) {
+      ['left', 'right'].forEach((side) => app.cueEngine.observeGesture(side, app.hands[side], timestamp));
     }
     updateRecognitionUI();
     updateHandCursors();
@@ -432,6 +516,9 @@ function renderNotes(side, now, engine, containerId) {
   }
   const visibleIds = new Set();
   const fieldHeight = container.clientHeight;
+  const hitLine = container.parentElement?.querySelector('.beat-line');
+  const lineInset = hitLine ? Number.parseFloat(getComputedStyle(hitLine).insetBlockEnd) || 0 : 0;
+  const travelDistance = noteOffsetAtProgress(1, fieldHeight, lineInset, hitLine?.offsetHeight || 0);
   visibleNotes.forEach((note) => {
     const meta = gestureMeta[note.gesture];
     let element = elements.get(note.id);
@@ -444,7 +531,7 @@ function renderNotes(side, now, engine, containerId) {
       container.appendChild(element);
     }
     visibleIds.add(note.id);
-    element.style.setProperty('--note-offset', `${(note.progress * fieldHeight).toFixed(1)}px`);
+    element.style.setProperty('--note-offset', `${(note.progress * travelDistance).toFixed(1)}px`);
     const isNear = now >= note.targetTime - note.timingWindow;
     if (element.classList.contains('is-near') !== isNear) element.classList.toggle('is-near', isNear);
   });
@@ -475,11 +562,7 @@ function renderCueLanes(now, engine) {
 function applyFeedback(engine) {
   engine.popFeedback().forEach((item) => {
     const feedback = $(`#${item.hand}-feedback`);
-    if (!feedback) {
-      const practiceStatus = $('#practice-status');
-      if (practiceStatus) practiceStatus.textContent = item.label;
-      return;
-    }
+    if (!feedback) return;
     feedback.textContent = item.label;
     feedback.className = `lane-feedback is-${item.kind}`;
     playTone(item.kind);
@@ -492,52 +575,6 @@ function applyFeedback(engine) {
   });
 }
 
-function renderPractice(now) {
-  const engine = app.practiceEngine;
-  if (!engine) return;
-  ['left', 'right'].forEach((side) => {
-    renderNotes(side, now, engine, `practice-${side}-notes`);
-  });
-  const instruction = $('#practice-instruction');
-  const status = $('#practice-status');
-  let instructionText;
-  let statusText;
-  if (engine.phase === 'practice-complete') {
-    instructionText = 'Nice. You tried all three shapes.';
-    statusText = 'Practice complete · start a full round when ready.';
-  } else if (engine.cues.left || engine.cues.right) {
-    const cue = engine.cues.left || engine.cues.right;
-    const meta = gestureMeta[cue.gesture];
-    instructionText = `${cue.hand === 'left' ? 'Left' : 'Right'} lane · ${meta.instruction}.`;
-    statusText = 'Let the shape fall. Move as its center crosses the line.';
-  } else {
-    instructionText = 'Watch the lanes and wait for the next shape.';
-    statusText = 'Slow practice sequence loading…';
-  }
-  if (instruction.textContent !== instructionText) instruction.textContent = instructionText;
-  if (status.textContent !== statusText) status.textContent = statusText;
-}
-
-function startPractice() {
-  const now = performance.now();
-  if (app.practiceAnimationFrame) cancelAnimationFrame(app.practiceAnimationFrame);
-  app.cueEngine = null;
-  app.practiceEngine = new CueEngine(app.level);
-  app.practiceEngine.startPractice(now, app.hands);
-  setScreen('how-to-play');
-  startCamera();
-  renderPractice(now);
-  tickPractice(now);
-}
-
-function tickPractice(now) {
-  if (app.screen !== 'how-to-play' || !app.practiceEngine) return;
-  app.practiceEngine.update(now);
-  renderPractice(now);
-  applyFeedback(app.practiceEngine);
-  app.practiceAnimationFrame = requestAnimationFrame(tickPractice);
-}
-
 function startGame() {
   if (app.animationFrame) {
     cancelAnimationFrame(app.animationFrame);
@@ -545,7 +582,7 @@ function startGame() {
   }
   const runId = ++app.gameRunId;
   const now = performance.now();
-  app.practiceEngine = null;
+  app.handIdentityTracker.reset();
   app.cueEngine = new CueEngine(app.level);
   app.cueEngine.startRound(now);
   ensureAudio();
@@ -607,7 +644,7 @@ function toggleSound() {
 }
 
 function registerGesture(side, gesture) {
-  const engine = app.cueEngine || app.practiceEngine;
+  const engine = app.cueEngine;
   if (!engine) return;
   engine.observeGesture(side, gesture, performance.now());
   updateRecognitionUI();
@@ -670,7 +707,7 @@ function handleKey(event) {
   event.preventDefault();
   const [side, gesture] = binding;
   if (event.type === 'keyup') {
-    const engine = app.cueEngine || app.practiceEngine;
+    const engine = app.cueEngine;
     engine?.observeGesture(side, null, performance.now());
     updateRecognitionUI();
     return;
@@ -685,7 +722,6 @@ function wireEvents() {
     startCamera();
     $('#calibration-continue').focus();
   }));
-  $$('[data-action="start-practice"]').forEach((button) => button.addEventListener('click', startPractice));
   $$('[data-action="how-to-play"]').forEach((button) => button.addEventListener('click', () => setScreen('how-to-play')));
   $$('[data-action="calibration"]').forEach((button) => button.addEventListener('click', () => setScreen('calibration')));
   $$('[data-action="start-game"]').forEach((button) => button.addEventListener('click', startGame));
@@ -695,11 +731,13 @@ function wireEvents() {
   $$('[data-action="recalibrate"]').forEach((button) => button.addEventListener('click', startRecalibration));
   $('#sound-toggle')?.addEventListener('click', toggleSound);
   $$('.level-option').forEach((button) => button.addEventListener('click', () => selectLevel(button.dataset.level)));
+  $$('[data-calibration-hand]').forEach((button) => button.addEventListener('click', () => selectCalibrationHand(button.dataset.calibrationHand)));
+  $('#calibration-auto').addEventListener('click', useAutomaticCalibration);
   $('#camera-button').addEventListener('click', startCamera);
   $('#calibration-continue').addEventListener('click', async () => {
     if (!app.cameraStream) await startCamera();
     if (app.cameraStream && app.calibration.step !== 'ready') {
-      cameraMessage('Raise right, then left, and show both hands before starting.', true);
+      cameraMessage(calibrationPrompt(), true);
       return;
     }
     setScreen('round-intro');
@@ -709,7 +747,7 @@ function wireEvents() {
     const gesture = button.dataset.gestureInput;
     registerGesture(side, gesture);
     window.setTimeout(() => {
-      const engine = app.cueEngine || app.practiceEngine;
+      const engine = app.cueEngine;
       engine?.observeGesture(side, null, performance.now());
       updateRecognitionUI();
     }, 220);

@@ -90,7 +90,7 @@
         </header>
         <main class="calibration-layout">
           <div class="camera-stage">
-            <div class="stage-topline"><span id="camera-status">Camera is off</span><span>Two hands detected</span></div>
+            <div class="stage-topline"><span id="camera-status">Camera is off</span><span id="calibration-detection-status">Choose one hand</span></div>
             <div class="camera-frame">
               <video id="calibration-video" width="640" height="480" autoplay muted playsinline></video>
               <canvas id="calibration-canvas" width="640" height="480" aria-hidden="true"></canvas>
@@ -109,18 +109,27 @@
           <div class="calibration-copy">
             <p class="eyebrow">READY WHEN YOU ARE</p>
             <h2 id="calibration-title">Set your<br /><em>starting line.</em></h2>
-            <p>Keep both hands inside the mirrored frame. Raise your right hand, then your left hand, so the lane assignment stays stable.</p>
+            <p id="calibration-instruction">Choose Left Hand or Right Hand, then raise that physical hand alone in front of the camera.</p>
+            <div class="calibration-hand-picker" role="group" aria-label="Choose a hand to calibrate">
+              <button class="calibration-hand-option calibration-hand-option-left" type="button" data-calibration-hand="left" aria-pressed="false">Left Hand</button>
+              <button class="calibration-hand-option calibration-hand-option-right" type="button" data-calibration-hand="right" aria-pressed="false">Right Hand</button>
+            </div>
+            <button class="calibration-auto-button" id="calibration-auto" type="button" aria-pressed="false">Use automatic detection instead</button>
             <ol class="calibration-steps">
               <li><span>01</span>Allow camera access</li>
-              <li><span>02</span>Raise right, then left</li>
+              <li><span>02</span>Select and raise each physical hand</li>
               <li><span>03</span>Show both, then continue</li>
             </ol>
-            <p class="lane-confirmation" id="calibration-mapping">Lane assignment: waiting for both hands.</p>
+            <p class="lane-confirmation" id="calibration-mapping" aria-live="polite">
+              <span class="calibration-confirmation calibration-confirmation-left" id="calibration-left-confirmation">LEFT · WAITING</span>
+              <span aria-hidden="true"> · </span>
+              <span class="calibration-confirmation calibration-confirmation-right" id="calibration-right-confirmation">RIGHT · WAITING</span>
+            </p>
             <div class="calibration-actions">
               <button id="camera-button" class="button button-primary" type="button">Turn on camera <span aria-hidden="true">↗</span></button>
               <button id="calibration-continue" class="button button-secondary" type="button" disabled>Continue</button>
             </div>
-            <p class="keyboard-note">Wait until both boxes appear: STRAWBERRY = LEFT, ROSE = RIGHT. Select Continue, then Start Game. No camera? Use keyboard or tap controls.</p>
+            <p class="keyboard-note">Each hand is confirmed only after the camera tracks it steadily. No camera? Use keyboard or tap controls.</p>
           </div>
         </main>
       </section>
@@ -156,16 +165,6 @@
             <p class="eyebrow">SEE IT. MAKE IT. SCORE IT.</p>
             <h2 id="how-title">The board<br /><em>speaks first.</em></h2>
             <p>Each falling shape is a gesture. The lane tells you which physical hand to use; the hit line tells you when to perform it.</p>
-            <div class="practice-panel" aria-live="polite">
-              <div class="practice-board">
-                <div class="practice-lane game-lane-left"><div class="practice-lane-label"><span class="lane-dot dot-gold"></span><span>LEFT</span></div><div class="practice-note-field"><div class="practice-beat-line"></div><div class="practice-notes" id="practice-left-notes"></div></div></div>
-                <div class="practice-divider" aria-hidden="true"></div>
-                <div class="practice-lane game-lane-right"><div class="practice-lane-label"><span class="lane-dot dot-teal"></span><span>RIGHT</span></div><div class="practice-note-field"><div class="practice-beat-line"></div><div class="practice-notes" id="practice-right-notes"></div></div></div>
-              </div>
-              <p id="practice-instruction">Open your hand, then make a fist again.</p>
-              <p id="practice-status">Guided practice uses the live tracker.</p>
-            </div>
-            <button class="button button-primary" data-action="start-practice" type="button">Start guided practice</button>
             <button class="button button-primary" data-action="play" type="button">Try a round <span aria-hidden="true">↗</span></button>
           </div>
           <div class="gesture-guide" aria-label="Gesture guide">
